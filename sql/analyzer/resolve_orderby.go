@@ -16,6 +16,8 @@ package analyzer
 
 import (
 	errors "gopkg.in/src-d/go-errors.v1"
+
+	"github.com/dolthub/go-mysql-server/sql"
 )
 
 var (
@@ -23,3 +25,25 @@ var (
 	// column that is unknown.
 	ErrOrderByColumnIndex = errors.NewKind("unknown column %d in order by clause")
 )
+
+// findFirstProjectorNode returns the first sql.Projector node found, starting the search from the specified node.
+// If the specified node is a sql.Projector, it will be returned, otherwise its children will be searched for the first
+// Projector until one is found. If no Projector is found, nil is returned.
+func findFirstProjectorNode(node sql.Node) sql.Projector {
+	children := []sql.Node{node}
+
+	for {
+		if len(children) == 0 {
+			return nil
+		}
+
+		currentChild := children[0]
+		children = children[1:]
+
+		if projector, ok := currentChild.(sql.Projector); ok {
+			return projector
+		}
+
+		children = append(children, currentChild.Children()...)
+	}
+}

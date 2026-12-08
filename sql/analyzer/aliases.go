@@ -271,6 +271,25 @@ func getTableAliases(ctx *sql.Context, n sql.Node, scope *plan.Scope) (TableAlia
 	return aliases, analysisErr
 }
 
+// aliasedExpressionsInNode returns a map of the aliased expressions defined in the first Projector node found (starting
+// the search from the specified node), mapped from the expression string to the alias name. Returned
+// map keys are normalized to lower case.
+func aliasedExpressionsInNode(n sql.Node) map[string]string {
+	projector := findFirstProjectorNode(n)
+	if projector == nil {
+		return nil
+	}
+	aliasesFromExpressionToName := make(map[string]string)
+	for _, e := range projector.ProjectedExprs() {
+		alias, ok := e.(*expression.Alias)
+		if ok {
+			aliasesFromExpressionToName[strings.ToLower(alias.Child.String())] = alias.Name()
+		}
+	}
+
+	return aliasesFromExpressionToName
+}
+
 // getProjectionExpressions walks a tree to identify all projections and returns a map from the column ids of those
 // projections to the underlying expression.
 func getProjectionExpressions(n sql.Node) map[sql.ColumnId]sql.Expression {
