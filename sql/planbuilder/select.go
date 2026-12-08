@@ -138,7 +138,7 @@ func (b *Builder) buildSelect(inScope *scope, s *ast.Select) (outScope *scope) {
 
 	var sortAfterDistinct bool
 	if s.QueryOpts.Distinct && len(s.QueryOpts.DistinctOn) == 0 {
-		sortAfterDistinct = bindSortToProjection(b.ctx, projScope, orderByScope, s.Limit != nil)
+		sortAfterDistinct = rebindSort(b.ctx, projScope, orderByScope, s.Limit != nil)
 	}
 	if !sortAfterDistinct {
 		b.buildOrderBy(outScope, orderByScope)
@@ -265,13 +265,13 @@ func (b *Builder) buildDistinct(inScope *scope, distinct bool, distinctOn ast.Ex
 	return err
 }
 
-// bindSortToProjection rebinds |orderByScope| onto |projScope| so [plan.Sort]
-// can run above [plan.Distinct] without reading columns dropped by projection.
+// rebindSort rebinds |orderByScope| onto |projScope| so [plan.Sort] can run
+// above [plan.Distinct] without reading columns dropped by projection.
 //
 // It returns false without mutating either scope if any key is unprojected or
 // if |hasLimit| is true and an unreferenced output is computed. Bare projected
 // expressions get an unreferencable [expression.Alias] to carry [sql.ColumnId].
-func bindSortToProjection(ctx *sql.Context, projScope, orderByScope *scope, hasLimit bool) bool {
+func rebindSort(ctx *sql.Context, projScope, orderByScope *scope, hasLimit bool) bool {
 	if len(orderByScope.cols) == 0 {
 		return false
 	}
