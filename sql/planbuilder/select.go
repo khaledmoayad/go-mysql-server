@@ -268,18 +268,9 @@ func (b *Builder) buildDistinct(inScope *scope, distinct bool, distinctOn ast.Ex
 // bindSortToProjection rebinds |orderByScope| onto |projScope| so [plan.Sort]
 // can run above [plan.Distinct] without reading columns dropped by projection.
 //
-// Each sort column matches an output in |projScope| by scopeColumn.id first,
-// then by exact String equality after unwrapAlias when the expression is
-// deterministic under |ctx|. When |hasLimit| is true, it declines if any
-// unreferenced output is not [expression.GetField] or [expression.Literal],
-// preserving early termination before computing unused projections. If any
-// check fails, it returns false without modifying either scope.
-//
-// Once all keys match, each sort key is rebound to scopeColumn.scalarGf(),
-// keeping [expression.Literal] and [expression.ProcedureParam] as-is. Bare
-// projected expressions that do not implement [sql.IdExpression] are wrapped
-// in an unreferencable [expression.Alias] carrying their [sql.ColumnId] so
-// downstream slot indexing resolves them by ID.
+// It returns false without mutating either scope if any key is unprojected or
+// if |hasLimit| is true and an unreferenced output is computed. Bare projected
+// expressions get an unreferencable [expression.Alias] to carry [sql.ColumnId].
 func bindSortToProjection(ctx *sql.Context, projScope, orderByScope *scope, hasLimit bool) bool {
 	if len(orderByScope.cols) == 0 {
 		return false
