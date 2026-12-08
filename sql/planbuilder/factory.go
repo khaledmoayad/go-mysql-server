@@ -236,11 +236,10 @@ func (f *factory) buildTableAlias(name string, child sql.Node) (plan.TableIdNode
 
 // buildDistinct wraps |child| in a [plan.Distinct] node to deduplicate rows.
 //
-// When |distinctOn| is non-empty and |child| is a [plan.Project], the
-// [plan.Distinct] node is placed below [plan.Project] so deduplication can
-// read columns omitted from the projected output. If a [plan.Sort] sits under
-// that projection, its leading sort keys must match |distinctOn| or
-// [sql.ErrDistinctOnMatchOrderBy] is returned.
+// When |distinctOn| is non-empty and |child| is a [plan.Project], it places
+// [plan.Distinct] below [plan.Project] so deduplication can read unprojected
+// columns, and returns [sql.ErrDistinctOnMatchOrderBy] if an underlying
+// [plan.Sort]'s leading keys do not match |distinctOn|.
 func (f *factory) buildDistinct(ctx *sql.Context, child sql.Node, refsSubquery bool, distinctOn []sql.Expression) (sql.Node, error) {
 	if len(distinctOn) > 0 {
 		if proj, isProj := child.(*plan.Project); isProj {

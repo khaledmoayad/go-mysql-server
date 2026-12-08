@@ -315,9 +315,9 @@ func replaceIdxSortHelper(ctx *sql.Context, scope *plan.Scope, node sql.Node, so
 // rebindSortToScope rewrites [expression.GetField] references in |sortNode|
 // through |resolveCol| so sort keys resolve against |source|'s scope.
 //
-// When |sortNode| is nil, it returns nil and false. When at least one sort key
-// changes, it returns a new [plan.Sort] wrapping |source| and true so table
-// aliases resolve inside |source|. Otherwise it returns |sortNode| and false.
+// When any key changes, it returns a new [plan.Sort] wrapping |source| and
+// true so table aliases resolve inside |source|. Otherwise it returns
+// |sortNode| and false.
 func rebindSortToScope(ctx *sql.Context, sortNode *plan.Sort, source sql.Node, resolveCol func(sql.ColumnId) (sql.Expression, bool)) (*plan.Sort, bool, error) {
 	if sortNode == nil {
 		return nil, false, nil

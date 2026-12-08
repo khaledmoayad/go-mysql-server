@@ -69,6 +69,9 @@ func (b *Builder) buildSelectStmt(inScope *scope, s ast.SelectStatement) (outSco
 
 // buildSelect resolves |s| against |inScope| and builds its query plan,
 // returning the output scope.
+//
+// For DISTINCT queries without DISTINCT ON, it calls rebindSort so [plan.Sort]
+// can run above [plan.Distinct] instead of before final projection.
 func (b *Builder) buildSelect(inScope *scope, s *ast.Select) (outScope *scope) {
 	// General order of binding:
 	// 1) Get definitions in FROM.
