@@ -67,8 +67,8 @@ func (b *Builder) buildSelectStmt(inScope *scope, s ast.SelectStatement) (outSco
 	return
 }
 
-// buildSelect binds and plans a SELECT statement |s| against |inScope| and
-// returns its output scope.
+// buildSelect resolves |s| against |inScope| and builds its query plan,
+// returning the output scope.
 func (b *Builder) buildSelect(inScope *scope, s *ast.Select) (outScope *scope) {
 	// General order of binding:
 	// 1) Get definitions in FROM.
@@ -265,14 +265,21 @@ func (b *Builder) buildDistinct(inScope *scope, distinct bool, distinctOn ast.Ex
 	return err
 }
 
-// bindSortToProjection rebinds every sort key in |orderByScope| to an output
-// column of |projScope| so sorting can run above DISTINCT on fewer rows.
+// bindSortToProjection rebinds |orderByScope| onto |projScope| so [plan.Sort]
+// can run above [plan.Distinct] without reading columns dropped by projection.
 //
-// Keys match by column ID first, then by exact (case-sensitive) deterministic
-// expression text. When |hasLimit| is true (for a LIMIT on this SELECT), it
-// declines if an unreferenced output column is computed so LIMIT keeps early
-// termination below the projection. It returns false without modifying either
-// scope when it declines.
+// Each sort column matches an output in |projScope| by scopeColumn.id first,
+// then by exact String equality after unwrapAlias when the expression is
+// deterministic under |ctx|. When |hasLimit| is true, it declines if any
+// unreferenced output is not [expression.GetField] or [expression.Literal],
+// preserving early termination before computing unused projections. If any
+// check fails, it returns false without modifying either scope.
+//
+// Once all keys match, each sort key is rebound to scopeColumn.scalarGf(),
+// keeping [expression.Literal] and [expression.ProcedureParam] as-is. Bare
+// projected expressions that do not implement [sql.IdExpression] are wrapped
+// in an unreferencable [expression.Alias] carrying their [sql.ColumnId] so
+// downstream slot indexing resolves them by ID.
 func bindSortToProjection(ctx *sql.Context, projScope, orderByScope *scope, hasLimit bool) bool {
 	if len(orderByScope.cols) == 0 {
 		return false
@@ -317,8 +324,6 @@ func bindSortToProjection(ctx *sql.Context, projScope, orderByScope *scope, hasL
 			continue
 		case nil, sql.IdExpression:
 		default:
-			// Give bare expressions the column ID so execution indexing
-			// resolves the projected slot by ID.
 			alias := expression.NewAlias(ctx, pc.col, pc.scalar).AsUnreferencable().WithId(sql.ColumnId(pc.id))
 			pc.scalar = alias
 			pc.nullable = alias.IsNullable(ctx)
@@ -328,7 +333,8 @@ func bindSortToProjection(ctx *sql.Context, projScope, orderByScope *scope, hasL
 	return true
 }
 
-// unwrapAlias returns the child of |e| when |e| is an Alias, or |e| itself.
+// unwrapAlias returns the underlying expression of |e| when |e| is an
+// [expression.Alias], or |e| itself.
 func unwrapAlias(e sql.Expression) sql.Expression {
 	if a, ok := e.(*expression.Alias); ok {
 		return a.Child

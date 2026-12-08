@@ -17,9 +17,13 @@ func replaceIdxSort(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.Scope
 	return replaceIdxSortHelper(ctx, scope, n, nil)
 }
 
-// replaceIdxSortHelper walks |node| below |sortNode| and replaces eligible
-// table or index scans with ordered index accesses, dropping |sortNode| when
-// its ordering is satisfied.
+// replaceIdxSortHelper walks |node| under |sortNode| to replace table or index
+// scans with ordered index accesses, dropping |sortNode| when its order is
+// already satisfied.
+//
+// When descending through [plan.Project] or [plan.SubqueryAlias], it rebinds
+// |sortNode| via rebindSortToScope so sort keys reference columns from the
+// child node rather than outer aliases.
 func replaceIdxSortHelper(ctx *sql.Context, scope *plan.Scope, node sql.Node, sortNode *plan.Sort) (sql.Node, transform.TreeIdentity, error) {
 	switch n := node.(type) {
 	case *plan.Sort:
@@ -305,10 +309,12 @@ func replaceIdxSortHelper(ctx *sql.Context, scope *plan.Scope, node sql.Node, so
 	return newNode, transform.NewTree, nil
 }
 
-// rebindSortToScope rewrites column references in |sortNode| using |resolveCol|
-// so the sort keys refer to columns in |source|'s scope. When any sort key is
-// rewritten, it returns a new Sort wrapping |source| and changed=true so table
-// aliases are resolved within |source|.
+// rebindSortToScope rewrites [expression.GetField] references in |sortNode|
+// through |resolveCol| so sort keys resolve against |source|'s scope.
+//
+// When |sortNode| is nil, it returns nil and false. When at least one sort key
+// changes, it returns a new [plan.Sort] wrapping |source| and true so table
+// aliases resolve inside |source|. Otherwise it returns |sortNode| and false.
 func rebindSortToScope(ctx *sql.Context, sortNode *plan.Sort, source sql.Node, resolveCol func(sql.ColumnId) (sql.Expression, bool)) (*plan.Sort, bool, error) {
 	if sortNode == nil {
 		return nil, false, nil
