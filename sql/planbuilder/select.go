@@ -27,7 +27,15 @@ import (
 	"github.com/dolthub/go-mysql-server/sql/types"
 )
 
+// buildSelectStmt binds and plans a SELECT, set operation, or parenthesized
+// SELECT statement |s| against |inScope|.
 func (b *Builder) buildSelectStmt(inScope *scope, s ast.SelectStatement) (outScope *scope) {
+	return b.buildSelectStmtWithLimit(inScope, s, false)
+}
+
+// buildSelectStmtWithLimit binds |s| against |inScope|, tracking whether an
+// enclosing ParenSelect applies a LIMIT that can short-circuit |s|.
+func (b *Builder) buildSelectStmtWithLimit(inScope *scope, s ast.SelectStatement, outerLimit bool) (outScope *scope) {
 	// A nested SELECT has its own context, so the defer restores the
 	// outer query's aggregate and window settings when done.
 	defer func(inAgg, inWin, inAggFilter bool) {
@@ -43,9 +51,9 @@ func (b *Builder) buildSelectStmt(inScope *scope, s ast.SelectStatement) (outSco
 	case *ast.Select:
 		if s.With != nil {
 			cteScope := b.buildWith(inScope, s.With)
-			return b.buildSelect(cteScope, s)
+			return b.buildSelect(cteScope, s, outerLimit)
 		}
-		return b.buildSelect(inScope, s)
+		return b.buildSelect(inScope, s, outerLimit)
 	case *ast.SetOp:
 		if s.With != nil {
 			cteScope := b.buildWith(inScope, s.With)
@@ -53,7 +61,9 @@ func (b *Builder) buildSelectStmt(inScope *scope, s ast.SelectStatement) (outSco
 		}
 		return b.buildSetOp(inScope, s)
 	case *ast.ParenSelect:
-		outScope = b.buildSelectStmt(inScope, s.Select)
+		// An outer LIMIT without an outer ORDER BY can stop the inner SELECT early.
+		innerHasLimit := (s.Limit != nil || outerLimit) && len(s.OrderBy) == 0
+		outScope = b.buildSelectStmtWithLimit(inScope, s.Select, innerHasLimit)
 		// Apply any trailing ORDER BY or LIMIT clauses attached outside the parentheses.
 		if len(s.OrderBy) > 0 {
 			orderByScope := b.analyzeOrderBy(outScope, outScope, s.OrderBy)
@@ -69,7 +79,7 @@ func (b *Builder) buildSelectStmt(inScope *scope, s ast.SelectStatement) (outSco
 
 // buildSelect binds and plans a SELECT statement |s| against |inScope| and
 // returns its output scope.
-func (b *Builder) buildSelect(inScope *scope, s *ast.Select) (outScope *scope) {
+func (b *Builder) buildSelect(inScope *scope, s *ast.Select, outerLimit bool) (outScope *scope) {
 	// General order of binding:
 	// 1) Get definitions in FROM.
 	// 2) Build WHERE, which can only reference FROM columns.
@@ -138,7 +148,7 @@ func (b *Builder) buildSelect(inScope *scope, s *ast.Select) (outScope *scope) {
 
 	var sortAfterDistinct bool
 	if s.QueryOpts.Distinct && len(s.QueryOpts.DistinctOn) == 0 {
-		sortAfterDistinct = bindSortToProjection(b.ctx, projScope, orderByScope, s.Limit != nil)
+		sortAfterDistinct = bindSortToProjection(b.ctx, projScope, orderByScope, s.Limit != nil || outerLimit)
 	}
 	if !sortAfterDistinct {
 		b.buildOrderBy(outScope, orderByScope)

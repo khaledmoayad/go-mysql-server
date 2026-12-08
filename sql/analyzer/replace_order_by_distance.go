@@ -5,6 +5,7 @@ import (
 	"github.com/dolthub/go-mysql-server/sql/expression"
 	"github.com/dolthub/go-mysql-server/sql/expression/function/vector"
 	"github.com/dolthub/go-mysql-server/sql/plan"
+	"github.com/dolthub/go-mysql-server/sql/sets"
 	"github.com/dolthub/go-mysql-server/sql/transform"
 )
 
@@ -13,6 +14,8 @@ func replaceIdxOrderByDistance(ctx *sql.Context, a *Analyzer, n sql.Node, scope 
 	return replaceIdxOrderByDistanceHelper(ctx, scope, n, nil, nil)
 }
 
+// replaceIdxOrderByDistanceHelper pushes a LIMIT + ORDER BY vector distance
+// sort down into an eligible vector index lookup on a ResolvedTable.
 func replaceIdxOrderByDistanceHelper(ctx *sql.Context, scope *plan.Scope, node sql.Node, sortNode plan.Sortable, limit sql.Expression) (sql.Node, transform.TreeIdentity, error) {
 	switch n := node.(type) {
 	case *plan.TopN:
@@ -67,8 +70,7 @@ func replaceIdxOrderByDistanceHelper(ctx *sql.Context, scope *plan.Scope, node s
 		// We can safely do this because an expression that references other tables won't pass `isSortFieldsValidPrefix` below.
 		sortNode = offsetAssignIndexes(ctx, sortNode).(plan.Sortable)
 
-		sortExprs := normalizeExpressions(ctx, tableAliases, nil, sortNode.GetSortConditions().ToExpressions()...)
-		sortAliases := aliasedExpressionsInNode(sortNode)
+		sortExprs := normalizeExpressions(ctx, tableAliases, getProjectionExpressions(sortNode), sortNode.GetSortConditions().ToExpressions()...)
 
 		distance, isDistance := sortExprs[0].(vector.OrderableDistance)
 		if !isDistance {
@@ -87,7 +89,7 @@ func replaceIdxOrderByDistanceHelper(ctx *sql.Context, scope *plan.Scope, node s
 			if !idxCandidate.CanSupportOrderBy(distance) {
 				continue
 			}
-			if sortExprsMatchIdxColExprs([]sql.Expression{expr}, sortAliases, idxCandidate.Expressions()) {
+			if ok, _ := sortExprsMatchIdxColExprsWithConstantColumns([]sql.Expression{expr}, idxCandidate.Expressions(), sets.FastIntSet{}); ok {
 				idx = idxCandidate
 				break
 			}

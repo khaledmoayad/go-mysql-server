@@ -50,10 +50,9 @@ func replaceIdxSortHelper(ctx *sql.Context, scope *plan.Scope, node sql.Node, so
 			return n, transform.SameTree, nil
 		}
 		sortExprs := normalizeExpressions(ctx, tableAliases, nil, sortNode.SortConditions.ToExpressions()...)
-		sortAliases := aliasedExpressionsInNode(sortNode)
 
 		constantColumns := constantRanges(ctx, mysqlRanges)
-		ok, relevantOrderByColumns := sortExprsMatchIdxColExprsWithConstantColumns(sortExprs, sortAliases, lookup.Index.Expressions(), constantColumns)
+		ok, relevantOrderByColumns := sortExprsMatchIdxColExprsWithConstantColumns(sortExprs, lookup.Index.Expressions(), constantColumns)
 		if !ok {
 			return n, transform.SameTree, nil
 		}
@@ -119,7 +118,6 @@ func replaceIdxSortHelper(ctx *sql.Context, scope *plan.Scope, node sql.Node, so
 			return nil, transform.SameTree, err
 		}
 		sortExprs := normalizeExpressions(ctx, tableAliases, nil, sortNode.SortConditions.ToExpressions()...)
-		sortAliases := aliasedExpressionsInNode(sortNode)
 		for _, idxCandidate := range idxs {
 			if idxCandidate.IsSpatial() {
 				continue
@@ -133,7 +131,7 @@ func replaceIdxSortHelper(ctx *sql.Context, scope *plan.Scope, node sql.Node, so
 			if !canUsePartialIndex(idxCandidate, nil) {
 				continue
 			}
-			if !sortExprsMatchIdxColExprs(sortExprs, sortAliases, idxCandidate.Expressions()) {
+			if ok, _ := sortExprsMatchIdxColExprsWithConstantColumns(sortExprs, idxCandidate.Expressions(), sets.FastIntSet{}); !ok {
 				continue
 			}
 			// Some primary keys (like special tables from integrators) are not in order
@@ -516,29 +514,16 @@ func replaceSortedMinMax(ctx *sql.Context, a *Analyzer, node sql.Node, scope *pl
 	})
 }
 
-func sortExprsMatchIdxColExprs(sortExprs []sql.Expression, sortAliases map[string]string, idxColExprs []string) bool {
-	ok, _ := sortExprsMatchIdxColExprsWithConstantColumns(sortExprs, sortAliases, idxColExprs, sets.FastIntSet{})
-	return ok
-}
-
 type indexAndOrderByOffsets struct {
 	indexOffset   int
 	orderByOffset int
 }
 
-// sortExprsMatchIdxColExprs checks if the SortCondition expressions in a Sort node match the index column expressions.
-// It returns a list of index-offset / sort-exprs-offset pairs, where each pair represents a non-trivial sort expression
-// and its corresponding non-trivial indexed column offset (a sort expression or index column is "trivial" if it is known
-// to have a constant value.
-func sortExprsMatchIdxColExprsWithConstantColumns(sortExprs []sql.Expression, sortAliases map[string]string, idxColExprs []string, constantColumns sets.FastIntSet) (ok bool, orderByColumns []indexAndOrderByOffsets) {
+// sortExprsMatchIdxColExprsWithConstantColumns checks if |sortExprs| match
+// |idxColExprs|, returning non-constant index and order-by offset pairs.
+func sortExprsMatchIdxColExprsWithConstantColumns(sortExprs []sql.Expression, idxColExprs []string, constantColumns sets.FastIntSet) (ok bool, orderByColumns []indexAndOrderByOffsets) {
 	if len(sortExprs) > len(idxColExprs) {
 		return false, nil
-	}
-
-	matchesExprAlias := func(idxColExpr, exprName string) bool {
-		alias, ok := sortAliases[strings.ToLower(idxColExpr)]
-		matchesSortAlias := ok && alias == exprName
-		return matchesSortAlias || strings.EqualFold(idxColExpr, exprName)
 	}
 
 	sortExprIdx := 0
@@ -556,7 +541,7 @@ func sortExprsMatchIdxColExprsWithConstantColumns(sortExprs []sql.Expression, so
 		} else {
 			exprName = sortExpr.String()
 		}
-		if matchesExprAlias(idxColExpr, exprName) {
+		if strings.EqualFold(idxColExpr, exprName) {
 			// The sort expression matches a column. If the column isn't constant, add it to the return set for additional
 			// validation. If it is constant, we can safely ignore the sort expression and the index column.
 			if !constantColumns.Contains(idxColExprIdx) {
@@ -598,7 +583,7 @@ func sortExprsMatchIdxColExprsWithConstantColumns(sortExprs []sql.Expression, so
 		var idxColExprIdx int
 		var idxColExpr string
 		for idxColExprIdx, idxColExpr = range idxColExprs {
-			if matchesExprAlias(idxColExpr, exprName) {
+			if strings.EqualFold(idxColExpr, exprName) {
 				found = true
 				break
 			}
