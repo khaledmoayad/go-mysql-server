@@ -15,8 +15,6 @@
 package planbuilder
 
 import (
-	"reflect"
-
 	"github.com/dolthub/go-mysql-server/sql"
 )
 
@@ -87,29 +85,6 @@ import (
 //		})
 //	}
 //}
-
-// must executes functions of the form "func(args...) (sql.Expression, error)" and panics on errors
-func must(f interface{}, args ...interface{}) sql.Expression {
-	fType := reflect.TypeOf(f)
-	if fType.Kind() != reflect.Func ||
-		fType.NumOut() != 2 ||
-		!fType.Out(0).AssignableTo(reflect.TypeOf((*sql.Expression)(nil)).Elem()) ||
-		!fType.Out(1).AssignableTo(reflect.TypeOf((*error)(nil)).Elem()) {
-		panic("invalid function given")
-	}
-	// we let reflection ensure that the arguments match
-	argVals := make([]reflect.Value, len(args))
-	for i, arg := range args {
-		argVals[i] = reflect.ValueOf(arg)
-	}
-	fVal := reflect.ValueOf(f)
-	out := fVal.Call(argVals)
-	err, _ := out[1].Interface().(error)
-	if err != nil {
-		panic("must err is nil")
-	}
-	return out[0].Interface().(sql.Expression)
-}
 
 func NewColumnDefaultValue(expr sql.Expression, outType sql.Type, isLiteral, isParenthesized, mayReturnNil bool) *sql.ColumnDefaultValue {
 	cdv, err := sql.NewColumnDefaultValue(expr, outType, isLiteral, isParenthesized, mayReturnNil)

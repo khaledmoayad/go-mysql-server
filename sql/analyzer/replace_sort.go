@@ -194,8 +194,11 @@ func replaceIdxSortHelper(ctx *sql.Context, scope *plan.Scope, node sql.Node, so
 		case *plan.Project:
 			var reboundSort *plan.Sort
 			reboundSort, _, err = rebindSortToScope(ctx, sortNode, c.Child, func(id sql.ColumnId) (sql.Expression, bool) {
+				if id == 0 {
+					return nil, false
+				}
 				for _, pe := range c.Projections {
-					if alias, ok := pe.(*expression.Alias); ok && alias.Id() == id && id != 0 {
+					if alias, ok := pe.(*expression.Alias); ok && alias.Id() == id {
 						return alias.Child, true
 					}
 				}
